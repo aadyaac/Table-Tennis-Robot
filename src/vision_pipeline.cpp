@@ -1,6 +1,47 @@
 #include "vision_pipeline.hpp"
 
+#include <cmath>
 #include <opencv2/imgproc.hpp>
+
+namespace {
+
+// Shape measurements for a closed contour, computed directly rather than with
+// cv::contourArea / cv::arcLength / cv::moments, which some OpenCV versions
+// keep in other headers or modules. Same formulas (shoelace / Green's theorem).
+struct Shape {
+    double area = 0.0;       // enclosed area, pixels^2
+    double perimeter = 0.0;  // pixels
+    double cx = 0.0;         // centroid
+    double cy = 0.0;
+};
+
+Shape measure(const std::vector<cv::Point>& contour) {
+    Shape s;
+    const std::size_t n = contour.size();
+    if (n == 0) {
+        return s;
+    }
+    double a2 = 0.0;  // twice the signed area
+    double sx = 0.0;
+    double sy = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const cv::Point& p = contour[i];
+        const cv::Point& q = contour[(i + 1) % n];
+        const double cross = static_cast<double>(p.x) * q.y - static_cast<double>(q.x) * p.y;
+        a2 += cross;
+        sx += (p.x + q.x) * cross;
+        sy += (p.y + q.y) * cross;
+        s.perimeter += std::hypot(static_cast<double>(q.x - p.x), static_cast<double>(q.y - p.y));
+    }
+    s.area = std::abs(a2) / 2.0;
+    if (a2 != 0.0) {
+        s.cx = sx / (3.0 * a2);
+        s.cy = sy / (3.0 * a2);
+    }
+    return s;
+}
+
+}  // namespace
 
 std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms,
                                                           cv::Mat* mask_out) const {
@@ -24,21 +65,15 @@ std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, 
     std::optional<cv::Point2f> center;
 
     for (const auto& contour : contours) {
-        const double area = cv::contourArea(contour);
-        if (area < kMinBallArea || area <= best_area) {
+        const Shape shape = measure(contour);
+        if (shape.area < kMinBallArea || shape.area <= best_area) {
             continue;
         }
-        const double perimeter = cv::arcLength(contour, true);
-        const double circularity = perimeter > 0.0 ? 4.0 * CV_PI * area / (perimeter * perimeter) : 0.0;
+        const double circularity =
+            shape.perimeter > 0.0 ? 4.0 * CV_PI * shape.area / (shape.perimeter * shape.perimeter) : 0.0;
         if (circularity >= kMinCircularity) {
-            cv::Moments moments = cv::moments(contour);
-            if (moments.m00 != 0.0) {
-                center = cv::Point2f(
-                    static_cast<float>(moments.m10 / moments.m00),
-                    static_cast<float>(moments.m01 / moments.m00)
-                );
-                best_area = area;
-            }
+            center = cv::Point2f(static_cast<float>(shape.cx), static_cast<float>(shape.cy));
+            best_area = shape.area;
         }
     }
 
