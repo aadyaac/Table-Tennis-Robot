@@ -23,3 +23,20 @@ if(MSVC)
 else()
     target_compile_options(tt_robot PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+option(TT_BUILD_TESTS "Build unit tests" ON)
+if(TT_BUILD_TESTS)
+    enable_testing()
+    add_executable(tt_tests
+        tests/test_core.cpp
+        src/routine_manager.cpp
+        src/vision_pipeline.cpp
+        src/trajectory.cpp
+    )
+    target_include_directories(tt_tests PRIVATE include ${OpenCV_INCLUDE_DIRS})
+    target_link_libraries(tt_tests PRIVATE ${OpenCV_LIBS})
+    if(NOT MSVC)
+        target_compile_options(tt_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME tt_tests COMMAND tt_tests)
+endif()

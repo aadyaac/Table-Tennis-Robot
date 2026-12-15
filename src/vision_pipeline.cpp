@@ -1,7 +1,6 @@
 #include "vision_pipeline.hpp"
 
 #include <opencv2/imgproc.hpp>
-#include <stdexcept>
 
 std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms) const {
     if (frame.empty()) {
@@ -37,5 +36,8 @@ std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, 
     if (!center) {
         return std::nullopt;
     }
-    return BallObservation{center->x, center->y, timestamp_ms};
+    // Normalize so (0, 0) is the image centre and the edges are at +/-1.
+    const double half_w = frame.cols / 2.0;
+    const double half_h = frame.rows / 2.0;
+    return BallObservation{(center->x - half_w) / half_w, (center->y - half_h) / half_h, timestamp_ms};
 }

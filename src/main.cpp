@@ -28,6 +28,22 @@ std::int64_t nowMs() {
     ).count();
 }
 
+// Table surface as a normalized image y (-1 top .. +1 bottom) from $TT_TABLE_Y,
+// used to predict bounces. Unset = no bounce prediction.
+TrajectoryPredictor::Config predictorConfig() {
+    TrajectoryPredictor::Config config;
+    if (const char* env = std::getenv("TT_TABLE_Y")) {
+        char* end = nullptr;
+        const double value = std::strtod(env, &end);
+        if (end != env && *end == '\0' && value >= -1.0 && value <= 1.0) {
+            config.table_y = value;
+        } else {
+            std::cerr << "Ignoring TT_TABLE_Y='" << env << "' (expected a number from -1 to 1)\n";
+        }
+    }
+    return config;
+}
+
 // Serial port: first command-line argument, else $TT_SERIAL_PORT, else /dev/ttyUSB0.
 std::string serialPortFrom(int argc, char** argv) {
     if (argc > 1) {
@@ -47,7 +63,7 @@ int main(int argc, char** argv) {
 
     try {
         VisionPipeline vision;
-        TrajectoryPredictor predictor;
+        TrajectoryPredictor predictor(predictorConfig());
         RoutineManager planner;
 
         const std::string port = serialPortFrom(argc, argv);
@@ -67,7 +83,13 @@ int main(int argc, char** argv) {
         constexpr int kMaxConsecutiveEmptyFrames = 30;
         int empty_frames = 0;
 
-        std::optional<BallObservation> previous;
+        // Detection can flicker for a frame or two; only treat the ball as
+        // gone (and the next sighting as a new ball) after this many misses.
+        constexpr int kFramesBeforeBallLost = 4;
+        int missed_frames = 0;
+
+        std::size_t shot_index = 0;        // position in the routine
+        bool shot_taken_for_ball = false;  // one shot per ball in view
         std::int64_t next_send_allowed_ms = 0;
 
         while (g_running) {
@@ -79,7 +101,8 @@ int main(int argc, char** argv) {
                     std::cerr << "Camera stopped returning frames\n";
                     return 1;
                 }
-                previous.reset();
+                predictor.reset();
+                shot_taken_for_ball = false;
                 std::this_thread::sleep_for(std::chrono::milliseconds(15));
                 continue;
             }
@@ -89,22 +112,31 @@ int main(int argc, char** argv) {
             const std::optional<BallObservation> current = vision.detectBall(frame, now);
 
             if (!current) {
-                // No ball in view: send nothing, and don't compute a velocity
-                // across the gap once the ball reappears.
-                previous.reset();
+                // No ball in view: send nothing. Once it has been gone for a
+                // few frames, start a fresh track (and a fresh shot) for the
+                // next ball.
+                if (++missed_frames >= kFramesBeforeBallLost) {
+                    predictor.reset();
+                    shot_taken_for_ball = false;
+                }
                 continue;
             }
+            missed_frames = 0;
 
-            // The Arduino blocks for DWELL ms after each command, so only send
-            // a new one once it is ready; otherwise commands queue up and lag.
-            if (previous && now >= next_send_allowed_ms) {
-                const TrajectoryState state = predictor.estimate(*previous, *current);
-                const ShotCommand command = planner.computeReturnCommand(routine, state);
-                robot.send(command);
-                next_send_allowed_ms = now + command.dwell_ms;
+            predictor.addObservation(*current);
+
+            // Take one shot per ball, once there is enough history to predict
+            // its path. The Arduino blocks for DWELL ms after each command, so
+            // also wait until it is ready; otherwise commands queue up and lag.
+            if (!shot_taken_for_ball && now >= next_send_allowed_ms) {
+                if (const auto state = predictor.predict()) {
+                    const ShotCommand command = planner.computeReturnCommand(routine, *state, shot_index);
+                    robot.send(command);
+                    ++shot_index;
+                    shot_taken_for_ball = true;
+                    next_send_allowed_ms = now + command.dwell_ms;
+                }
             }
-
-            previous = current;
         }
 
         std::cerr << "Stopping.\n";
