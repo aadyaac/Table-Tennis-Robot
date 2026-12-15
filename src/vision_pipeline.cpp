@@ -2,7 +2,8 @@
 
 #include <opencv2/imgproc.hpp>
 
-std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms) const {
+std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms,
+                                                          cv::Mat* mask_out) const {
     if (frame.empty()) {
         return std::nullopt;
     }
@@ -11,7 +12,10 @@ std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, 
     cv::cvtColor(frame, hsv, cv::COLOR_BGR2HSV);
 
     cv::Mat mask;
-    cv::inRange(hsv, cv::Scalar(5, 80, 80), cv::Scalar(30, 255, 255), mask);
+    cv::inRange(hsv, color_.low, color_.high, mask);
+    if (mask_out) {
+        mask.copyTo(*mask_out);
+    }
 
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
@@ -21,7 +25,12 @@ std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, 
 
     for (const auto& contour : contours) {
         const double area = cv::contourArea(contour);
-        if (area >= kMinBallArea && area > best_area) {
+        if (area < kMinBallArea || area <= best_area) {
+            continue;
+        }
+        const double perimeter = cv::arcLength(contour, true);
+        const double circularity = perimeter > 0.0 ? 4.0 * CV_PI * area / (perimeter * perimeter) : 0.0;
+        if (circularity >= kMinCircularity) {
             cv::Moments moments = cv::moments(contour);
             if (moments.m00 != 0.0) {
                 center = cv::Point2f(

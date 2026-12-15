@@ -13,6 +13,7 @@ add_executable(tt_robot
     src/vision_pipeline.cpp
     src/trajectory.cpp
     src/robot_controller.cpp
+    src/overlay.cpp
 )
 
 target_include_directories(tt_robot PRIVATE include ${OpenCV_INCLUDE_DIRS})

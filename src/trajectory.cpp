@@ -129,7 +129,11 @@ void TrajectoryPredictor::addObservation(const BallObservation& observation) {
 }
 
 std::optional<TrajectoryState> TrajectoryPredictor::predict() const {
-    if (!ready() || history_.size() < 2) {
+    return predictAt(config_.lookahead_ms);
+}
+
+std::optional<TrajectoryState> TrajectoryPredictor::predictAt(std::int64_t ahead_ms) const {
+    if (ahead_ms < 0 || !ready() || history_.size() < 2) {
         return std::nullopt;
     }
 
@@ -159,7 +163,7 @@ std::optional<TrajectoryState> TrajectoryPredictor::predict() const {
         return std::nullopt;
     }
 
-    const double horizon = static_cast<double>(config_.lookahead_ms) / 1000.0;
+    const double horizon = static_cast<double>(ahead_ms) / 1000.0;
 
     double projected_y = y_fit->at(horizon);
     double vy = y_fit->slopeAt(horizon);
@@ -182,7 +186,7 @@ std::optional<TrajectoryState> TrajectoryPredictor::predict() const {
     state.vy = vy;
     state.projected_x = x_fit->at(horizon);
     state.projected_y = projected_y;
-    state.intercept_time_ms = t0_ms + config_.lookahead_ms;
+    state.intercept_time_ms = t0_ms + ahead_ms;
     state.bounce_time_ms = bounce_time_ms;
     return state;
 }

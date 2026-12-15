@@ -42,6 +42,12 @@ public:
     // std::nullopt if there is not enough history yet.
     std::optional<TrajectoryState> predict() const;
 
+    // Same, but ahead_ms after the latest observation (used to draw the path).
+    std::optional<TrajectoryState> predictAt(std::int64_t ahead_ms) const;
+
+    // Observations currently used for the fit, oldest first.
+    const std::deque<BallObservation>& history() const { return history_; }
+
     const Config& config() const { return config_; }
 
 private:

@@ -169,6 +169,13 @@ void testVisionNormalized() {
     const auto c = vision.detectBall(ball, 5);
     check(c && near(c->x, 0.0, 0.01) && near(c->y, 0.0, 0.01), "vision: centred ball is at (0, 0)");
 
+    cv::Mat stripe = table.clone();
+    cv::rectangle(stripe, {0, 400}, {640, 410}, cv::Scalar(0, 140, 255), -1);  // long orange line
+    check(!vision.detectBall(stripe, 0), "vision: a long line is not a ball");
+    cv::circle(stripe, {100, 100}, 12, cv::Scalar(0, 140, 255), -1);
+    const auto pick = vision.detectBall(stripe, 0);
+    check(pick && pick->y < -0.5, "vision: picks the round ball over a bigger line");
+
     cv::Mat corner = table.clone();
     cv::circle(corner, {640 - 20, 20}, 12, cv::Scalar(0, 140, 255), -1);
     const auto k = vision.detectBall(corner, 5);
