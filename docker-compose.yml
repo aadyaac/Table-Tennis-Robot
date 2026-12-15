@@ -5,6 +5,8 @@ services:
     image: tt-robot:latest
     devices:
       - "/dev/ttyUSB0:/dev/ttyUSB0"
+      - "/dev/video0:/dev/video0"
     environment:
+      - TT_SERIAL_PORT=/dev/ttyUSB0
       - DISPLAY=${DISPLAY}
     restart: unless-stopped

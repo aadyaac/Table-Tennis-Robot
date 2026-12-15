@@ -3,9 +3,9 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-BallObservation VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms) const {
+std::optional<BallObservation> VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t timestamp_ms) const {
     if (frame.empty()) {
-        throw std::runtime_error("VisionPipeline received an empty frame");
+        return std::nullopt;
     }
 
     cv::Mat hsv;
@@ -18,11 +18,11 @@ BallObservation VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t ti
     cv::findContours(mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
 
     double best_area = 0.0;
-    cv::Point2f center(static_cast<float>(frame.cols / 2), static_cast<float>(frame.rows / 2));
+    std::optional<cv::Point2f> center;
 
     for (const auto& contour : contours) {
         const double area = cv::contourArea(contour);
-        if (area > best_area) {
+        if (area >= kMinBallArea && area > best_area) {
             cv::Moments moments = cv::moments(contour);
             if (moments.m00 != 0.0) {
                 center = cv::Point2f(
@@ -34,5 +34,8 @@ BallObservation VisionPipeline::detectBall(const cv::Mat& frame, std::int64_t ti
         }
     }
 
-    return {center.x, center.y, timestamp_ms};
+    if (!center) {
+        return std::nullopt;
+    }
+    return BallObservation{center->x, center->y, timestamp_ms};
 }
